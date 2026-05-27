@@ -1,0 +1,795 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+    <meta charset="UTF-8">
+    <meta http-equiv="Content-Type" content="text/html; charset=utf-8">
+    <title>Dashboard Ibracon - Gestão de Monitorias</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-datalabels@2.0.0"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+
+    <style>
+        :root {
+            --soft-gold: #C5A059;
+            --soft-blue: #7FB3D5;
+            --clean-bg: #121418;
+            --neutral-gray: #4A5568;
+            --soft-danger: #E57373;
+            --glass: rgba(255, 255, 255, 0.03);
+            --border: rgba(255, 255, 255, 0.08);
+        }
+
+        body { background-color: var(--clean-bg); color: #E2E8F0; font-family: 'Segoe UI', sans-serif; margin: 0; padding: 20px; }
+        .container { max-width: 1400px; margin: 0 auto; }
+        header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; flex-wrap: wrap; gap: 15px; }
+        .import-btn { border: 1px solid var(--soft-gold); color: var(--soft-gold); padding: 8px 20px; border-radius: 6px; cursor: pointer; font-size: 0.8rem; font-weight: bold; }
+
+        .filter-container { display: flex; align-items: center; gap: 10px; background: var(--glass); border: 1px solid var(--border); padding: 10px 15px; border-radius: 8px; margin-bottom: 20px; width: fit-content; flex-wrap: wrap; }
+        .filter-container label { font-size: 0.8rem; color: #A0AEC0; font-weight: 500; }
+        .filter-container input[type="date"], .filter-container select { background: #1a1d24; border: 1px solid var(--border); color: #FFF; padding: 6px 10px; border-radius: 4px; font-family: inherit; font-size: 0.85rem; outline: none; }
+        .filter-container input[type="date"]::-calendar-picker-indicator { filter: invert(1); cursor: pointer; }
+        .filter-btn { background: transparent; border: 1px solid var(--soft-blue); color: var(--soft-blue); padding: 6px 12px; border-radius: 4px; cursor: pointer; font-size: 0.8rem; transition: 0.2s; }
+        .filter-btn:hover { background: rgba(127, 179, 213, 0.1); }
+        .filter-note { width: 100%; font-size: 0.72rem; color: #718096; margin-top: 2px; }
+
+        .critical-panel { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 15px; margin-bottom: 25px; border: 1px solid rgba(229, 115, 115, 0.3); padding: 20px; border-radius: 12px; background: rgba(229, 115, 115, 0.05); display: none; }
+        .grid-charts { display: grid; grid-template-columns: repeat(6, 1fr); gap: 20px; margin-bottom: 20px; }
+        .grid-charts > .card { grid-column: span 2; }
+        .card-half-row { grid-column: span 3 !important; }
+        @media (max-width: 1200px) { .grid-charts { grid-template-columns: repeat(2, 1fr); } .grid-charts > .card, .card-half-row { grid-column: span 1 !important; } }
+        @media (max-width: 900px) { .grid-charts { grid-template-columns: 1fr; } .grid-charts > .card, .card-half-row { grid-column: span 1 !important; } }
+        .card { background: var(--glass); border: 1px solid var(--border); border-radius: 12px; padding: 20px; margin-bottom: 20px; }
+        .chart-container { position: relative; width: 100%; height: 260px; }
+        .chart-container-large { position: relative; width: 100%; height: 300px; }
+        .chart-container-evolution { position: relative; width: 100%; height: 330px; }
+        .card-header-flex { display: flex; justify-content: space-between; align-items: center; margin-top: 0; margin-bottom: 15px; gap: 12px; flex-wrap: wrap; }
+        .card-subtitle { font-size: 0.75rem; color: #718096; text-transform: uppercase; letter-spacing: 0.5px; }
+        .mini-info { font-size: 0.78rem; color: #A0AEC0; background: rgba(255,255,255,0.04); border: 1px solid var(--border); border-radius: 6px; padding: 6px 10px; }
+
+        table { width: 100%; border-collapse: collapse; font-size: 0.82rem; }
+        th { color: var(--soft-gold); text-align: left; padding: 12px; border-bottom: 1px solid var(--border); }
+        td { padding: 12px; border-bottom: 1px solid rgba(255,255,255,0.02); }
+        .badge { padding: 4px 8px; border-radius: 4px; font-size: 0.7rem; font-weight: bold; }
+        .status-ok { background: #4CAF50; color: #fff; }
+        .status-alert { background: var(--soft-danger); color: #fff; }
+        .status-medio { background: #FF9800; color: #fff; }
+        .status-grave { background: #F44336; color: #fff; }
+        .hidden-section { display: none; }
+        .visible-section { display: block; }
+        .critical-item { background: rgba(255,255,255,0.05); padding: 12px; border-radius: 6px; border-left: 4px solid var(--soft-danger); }
+        .zero-reason { font-style: italic; color: var(--soft-danger); font-size: 0.75rem; display: block; margin-top: 4px; }
+        #evolutionCard { display: none; }
+        #criticalAreaFiltered { display: none; }
+        #tableFiltered { display: none; }
+        @media (max-width: 900px) { .grid-charts { grid-template-columns: 1fr; } }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <header>
+        <div>
+            <h1 style="color: var(--soft-gold); margin:0; font-weight: 300;">Gestão de Performance 360º</h1>
+            <p style="color: #718096; margin:0;">Volume • Qualidade • Detalhamento de Zeros</p>
+        </div>
+        <label class="import-btn">
+            <input type="file" id="fileInput" multiple hidden onchange="handleFiles(event)">
+            ATUALIZAR DADOS (SELECIONAR TUDO)
+        </label>
+    </header>
+
+    <div class="filter-container">
+        <label for="dateStart">De:</label>
+        <input type="date" id="dateStart">
+        <label for="dateEnd">Até:</label>
+        <input type="date" id="dateEnd">
+        <label for="shiftFilter">Turno:</label>
+        <select id="shiftFilter" onchange="applyFilters()">
+            <option value="TODOS">Todos</option>
+            <option value="MANHÃ">Manhã</option>
+            <option value="TARDE">Tarde</option>
+        </select>
+        <label for="teamFilter">Equipe:</label>
+        <select id="teamFilter" onchange="applyFilters()">
+            <option value="TODOS">Todas</option>
+            <option value="P.S">P.S</option>
+            <option value="CENTRAL">Central</option>
+            <option value="REC">Rec</option>
+            <option value="RECLAME">Reclame</option>
+            <option value="MIDIAS">Midias</option>
+            <option value="NOVOS">Novos</option>
+        </select>
+        <label for="personFilter">Evolução individual:</label>
+        <select id="personFilter" onchange="renderIndividualEvolution()">
+            <option value="TODOS">Selecione um colaborador</option>
+        </select>
+        <button class="filter-btn" onclick="applyFilters()">Filtrar</button>
+        <button class="filter-btn" onclick="clearFilters()">Limpar</button>
+        <button class="filter-btn" onclick="reloadPage()">
+            🔄 Atualizar
+        </button>
+        <button class="filter-btn" id="feedbackBtn" onclick="abrirFeedback()" style="display: none; background: var(--soft-gold); color: var(--clean-bg); border: none;">
+            📋 Abrir Feedback
+        </button>
+        <div class="filter-note">Os filtros de turno e equipe usam a aba PERÍODO. O gráfico individual usa a evolução diária da aba MONITORIAS.</div>
+    </div>
+
+    <div id="criticalAreaGlobal">
+        <h3 style="color: var(--soft-danger); font-weight: 300; margin-bottom: 10px;">⚠️ Casos Críticos e Notas Zero (Geral)</h3>
+        <div id="criticalList" class="critical-panel"></div>
+    </div>
+
+    <div id="criticalAreaFiltered" style="display: none;">
+        <h3 style="color: var(--soft-danger); font-weight: 300; margin-bottom: 10px;">⚠️ Casos Críticos - Colaborador Selecionado</h3>
+        <div id="criticalListFiltered" class="critical-panel"></div>
+    </div>
+
+    <div class="grid-charts">
+        <div class="card">
+            <h4 style="margin-top:0; color: var(--soft-blue); margin-bottom: 15px;">VOLUMETRIA DE ATENDIMENTOS</h4>
+            <div class="chart-container"><canvas id="chartAtend"></canvas></div>
+        </div>
+        <div class="card">
+            <h4 style="margin-top:0; color: var(--soft-gold); margin-bottom: 15px;">DISTRIBUIÇÃO DE NOTAS</h4>
+            <div class="chart-container"><canvas id="chartMonit"></canvas></div>
+        </div>
+        <div class="card" id="cardMatIns" style="display: none;">
+            <h4 style="margin-top:0; color: #4CAF50; margin-bottom: 15px;">CONVERSÃO MAT-INS</h4>
+            <div class="chart-container"><canvas id="chartMatIns"></canvas></div>
+        </div>
+        <div class="card card-half-row">
+            <div class="card-header-flex">
+                <div>
+                    <h4 style="margin: 0; color: var(--soft-danger); font-weight: 500;">INCIDÊNCIA DE NOTAS ZERO</h4>
+                    <span class="card-subtitle">Ranking por colaborador — aba NOTAS MONITORIAS, coluna H</span>
+                </div>
+                <div id="zeroCounter" style="font-size: 0.85rem; background: rgba(229, 115, 115, 0.1); padding: 6px 12px; border-radius: 6px; border: 1px solid rgba(229, 115, 115, 0.2); color: var(--soft-danger); display: none;">
+                    Total: <strong id="totalZerosGlobal">0</strong>
+                </div>
+            </div>
+            <div class="chart-container-large"><canvas id="chartZeros"></canvas></div>
+        </div>
+        <div class="card card-half-row">
+            <div class="card-header-flex">
+                <div>
+                    <h4 style="margin: 0; color: #E2E8F0; font-weight: 500;">PRINCIPAIS MOTIVOS DE NOTA ZERO</h4>
+                    <span class="card-subtitle">Distribuição das falhas críticas</span>
+                </div>
+            </div>
+            <div class="chart-container-large"><canvas id="chartMotivosZero"></canvas></div>
+        </div>
+    </div>
+
+    <div id="evolutionCard" class="card" style="display: none;">
+        <div class="card-header-flex">
+            <div>
+                <h4 style="margin: 0; color: var(--soft-blue); font-weight: 500;">EVOLUÇÃO INDIVIDUAL</h4>
+                <span class="card-subtitle">Nota diária do colaborador selecionado</span>
+            </div>
+            <div id="individualInfo" class="mini-info">Selecione um colaborador no filtro acima</div>
+        </div>
+        <div class="chart-container-evolution"><canvas id="chartIndividual"></canvas></div>
+    </div>
+
+    <div id="tableGlobal" class="card">
+        <h4 style="margin-top:0;">CONSOLIDADO OPERACIONAL (Geral)</h4>
+        <table>
+            <thead>
+                <tr>
+                    <th>Nome</th>
+                    <th>Turno</th>
+                    <th>Equipe</th>
+                    <th>Volume Atend.</th>
+                    <th>Qtd Monitorias</th>
+                    <th>Nota Média</th>
+                    <th>Status</th>
+                </tr>
+            </thead>
+            <tbody id="tableBody"></tbody>
+        </table>
+    </div>
+
+    <div id="tableFiltered" class="card" style="display: none;">
+        <h4 style="margin-top:0;">CONSOLIDADO OPERACIONAL - Colaborador Selecionado</h4>
+        <table>
+            <thead>
+                <tr>
+                    <th>Nome</th>
+                    <th>Turno</th>
+                    <th>Equipe</th>
+                    <th>Volume Atend.</th>
+                    <th>Qtd Monitorias</th>
+                    <th>Nota Média</th>
+                    <th>Status</th>
+                </tr>
+            </thead>
+            <tbody id="tableBodyFiltered"></tbody>
+        </table>
+    </div>
+</div>
+
+<script>
+    let charts = {};
+    let cacheSheets = [];
+    let turnoPorMatricula = {};
+    let equipePorMatricula = {};
+    let nomePorMatricula = {};
+    let evolucaoPorMatricula = {};
+    let ultimoDataSet = [];
+    let ultimoFiltroInicio = null;
+    let ultimoFiltroFim = null;
+
+    Chart.register(ChartDataLabels);
+
+    const cleanNum = (v) => parseFloat(String(v ?? '').replace(',', '.').replace(/[^\d.-]/g, '')) || 0;
+    const hasValue = (v) => v !== null && v !== undefined && String(v).trim() !== '';
+    const isZeroNota = (v) => {
+        if (!hasValue(v)) return false;
+        const n = parseFloat(String(v).replace(',', '.').replace(/[^\d.-]/g, ''));
+        return !isNaN(n) && n === 0;
+    };
+    const cleanText = (v) => String(v ?? '').replace(/\s+/g, ' ').trim();
+    const norm = (v) => cleanText(v).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+    const matKey = (v) => cleanText(v).replace(/\.0$/, '');
+    
+    function getStatusBadge(nota, qtdMonit) {
+        if (qtdMonit === 0) return { classe: 'status-ok', texto: 'SEM DADOS' };
+        if (nota <= 6.0) return { classe: 'status-grave', texto: 'GRAVE' };
+        if (nota <= 7.5) return { classe: 'status-medio', texto: 'MÉDIO' };
+        return { classe: 'status-ok', texto: 'SATISFATÓRIO' };
+    }
+    
+    function normalizarEquipe(v) {
+        const txt = cleanText(v);
+        const n = norm(txt);
+        if (!n) return '';
+        if (n === 'ps' || n === 'p.s' || n === 'p s' || n.includes('p.s') || n.includes('ps')) return 'P.S';
+        if (n.includes('central')) return 'CENTRAL';
+        if (n === 'reclame' || n.includes('reclame') || n.includes('reclameaqui') || n.includes('reclame aqui')) return 'RECLAME';
+        if (n === 'rec' || n.includes('rece') || n.includes('retenc') || n.includes('recuper')) return 'REC';
+        if (n.includes('midia') || n.includes('mídia')) return 'MIDIAS';
+        if (n === 'novos' || n.includes('novo')) return 'NOVOS';
+        return txt.toUpperCase();
+    }
+
+    function parseExcelDate(excelDate) {
+        if (!excelDate) return null;
+        if (!isNaN(excelDate) && String(excelDate).trim() !== '') {
+            return new Date(Math.round((Number(excelDate) - 25569) * 86400 * 1000));
+        }
+        const txt = String(excelDate).trim();
+        const parts = txt.split('/');
+        if (parts.length === 3) return new Date(Number(parts[2]), Number(parts[1]) - 1, Number(parts[0]));
+        const d = new Date(txt);
+        return isNaN(d.getTime()) ? null : d;
+    }
+
+    function getAnoReferencia() {
+        const start = document.getElementById('dateStart').value;
+        const end = document.getElementById('dateEnd').value;
+        if (start) return Number(start.slice(0, 4));
+        if (end) return Number(end.slice(0, 4));
+        return new Date().getFullYear();
+    }
+
+    function parseHeaderDate(header) {
+        const meses = { jan:0, fev:1, mar:2, abr:3, mai:4, jun:5, jul:6, ago:7, set:8, out:9, nov:10, dez:11 };
+        const txt = norm(header);
+        const m = txt.match(/^(\d{1,2})\/?([a-z]{3})$/);
+        if (!m || meses[m[2]] === undefined) return null;
+        return new Date(getAnoReferencia(), meses[m[2]], Number(m[1]), 12, 0, 0);
+    }
+
+    function isDateInFilter(dateObj, inicio, fim) {
+        if (!dateObj) return true;
+        if (inicio && dateObj < inicio) return false;
+        if (fim && dateObj > fim) return false;
+        return true;
+    }
+
+    function headerIndex(headers, includesText) {
+        const target = norm(includesText);
+        return headers.findIndex(h => norm(h).includes(target));
+    }
+
+    async function handleFiles(event) {
+        cacheSheets = [];
+        turnoPorMatricula = {};
+        equipePorMatricula = {};
+        nomePorMatricula = {};
+        evolucaoPorMatricula = {};
+        const files = event.target.files;
+
+        for (let f of files) {
+            const buffer = await f.arrayBuffer();
+            const wb = XLSX.read(buffer, {type: 'array', codepage: 65001, cellDates: false});
+            wb.SheetNames.forEach(name => {
+                const json = XLSX.utils.sheet_to_json(wb.Sheets[name], { header: 1, defval: null });
+                const headers = json[0] ? json[0].map(h => cleanText(h)) : [];
+                const rows = json.slice(1);
+                cacheSheets.push({ name, headers, rows });
+            });
+        }
+
+        buildTurnoMap();
+        applyFilters();
+    }
+
+    function buildTurnoMap() {
+        turnoPorMatricula = {};
+        equipePorMatricula = {};
+        nomePorMatricula = {};
+        cacheSheets.forEach(sheet => {
+            if (!norm(sheet.name).includes('periodo')) return;
+            const idxMat = headerIndex(sheet.headers, 'mat') !== -1 ? headerIndex(sheet.headers, 'mat') : 0;
+            const idxNome = headerIndex(sheet.headers, 'nome') !== -1 ? headerIndex(sheet.headers, 'nome') : 1;
+            const idxTurno = headerIndex(sheet.headers, 'turno') !== -1 ? headerIndex(sheet.headers, 'turno') : 2;
+            const idxEquipe = headerIndex(sheet.headers, 'equipe') !== -1 ? headerIndex(sheet.headers, 'equipe') : 3;
+
+            sheet.rows.forEach(row => {
+                const mat = matKey(row[idxMat]);
+                const nome = cleanText(row[idxNome]);
+                const turno = cleanText(row[idxTurno]).toUpperCase();
+                const equipe = normalizarEquipe(row[idxEquipe]);
+                if (!mat || mat.toUpperCase() === 'MAT' || !nome) return;
+                if (turno) turnoPorMatricula[mat] = turno;
+                if (equipe) equipePorMatricula[mat] = equipe;
+                nomePorMatricula[mat] = nome;
+            });
+        });
+    }
+
+    function getActiveFilters() {
+        const startVal = document.getElementById('dateStart').value;
+        const endVal = document.getElementById('dateEnd').value;
+        const dateStart = startVal ? new Date(startVal + 'T00:00:00') : null;
+        const dateEnd = endVal ? new Date(endVal + 'T23:59:59') : null;
+        const turno = document.getElementById('shiftFilter').value || 'TODOS';
+        const equipe = document.getElementById('teamFilter').value || 'TODOS';
+        ultimoFiltroInicio = dateStart;
+        ultimoFiltroFim = dateEnd;
+        return { dateStart, dateEnd, turno, equipe };
+    }
+
+    function applyFilters() {
+        const { dateStart, dateEnd, turno, equipe } = getActiveFilters();
+        processarEFiltarDados(dateStart, dateEnd, turno, equipe);
+    }
+
+    function clearFilters() {
+        document.getElementById('dateStart').value = '';
+        document.getElementById('dateEnd').value = '';
+        document.getElementById('shiftFilter').value = 'TODOS';
+        document.getElementById('teamFilter').value = 'TODOS';
+        document.getElementById('personFilter').value = 'TODOS';
+        applyFilters();
+    }
+
+    function passaFiltroTurno(mat, turnoFiltro) {
+        if (turnoFiltro === 'TODOS') return true;
+        return (turnoPorMatricula[mat] || '').toUpperCase() === turnoFiltro;
+    }
+
+    function passaFiltroEquipe(mat, equipeFiltro) {
+        if (equipeFiltro === 'TODOS') return true;
+        return normalizarEquipe(equipePorMatricula[mat] || '') === equipeFiltro;
+    }
+
+    function processarEFiltarDados(filtroDataInicio, filtroDataFim, filtroTurno, filtroEquipe) {
+        let atendData = {};
+        let monitMedias = {};
+        let monitDetalhes = {};
+        let matInsData = {};
+        let contagemMotivosGlobal = {};
+        evolucaoPorMatricula = {};
+
+        cacheSheets.forEach(sheet => {
+            const headers = sheet.headers;
+            const headerNorm = headers.map(norm);
+            const sheetNorm = norm(sheet.name);
+            const isAtend = headerNorm.includes('total') && sheetNorm.includes('atendimento');
+            const isMonitWide = headerNorm.includes('media') && sheetNorm.includes('monitoria') && !sheetNorm.includes('notas');
+            const isNotas = sheetNorm === 'notas monitorias';
+            const isMatIns = sheetNorm === 'mat-ins';
+
+            sheet.rows.forEach(row => {
+                const mat = matKey(row[0]);
+                if (!mat || mat.toUpperCase() === 'MAT') return;
+                if (isNotas && isNaN(Number(mat))) return;
+                if (!passaFiltroTurno(mat, filtroTurno)) return;
+                if (!passaFiltroEquipe(mat, filtroEquipe)) return;
+                const nome = cleanText(row[1]) || nomePorMatricula[mat] || mat;
+                const turno = turnoPorMatricula[mat] || 'NÃO INFORMADO';
+                const equipe = equipePorMatricula[mat] || 'NÃO INFORMADA';
+                nomePorMatricula[mat] = nome;
+
+                if (isAtend) {
+                    let total = 0;
+                    headers.forEach((h, idx) => {
+                        const dataColuna = parseHeaderDate(h);
+                        if (dataColuna && isDateInFilter(dataColuna, filtroDataInicio, filtroDataFim)) total += cleanNum(row[idx]);
+                    });
+                    if (!filtroDataInicio && !filtroDataFim) total = cleanNum(row[headers.findIndex(h => norm(h) === 'total')]) || total;
+                    atendData[mat] = { nome, val: total, turno, equipe };
+                }
+
+                if (isMonitWide) {
+                    let soma = 0;
+                    let qtd = 0;
+                    let serie = [];
+                    headers.forEach((h, idx) => {
+                        const dataColuna = parseHeaderDate(h);
+                        if (!dataColuna || !isDateInFilter(dataColuna, filtroDataInicio, filtroDataFim)) return;
+                        const bruto = row[idx];
+                        if (hasValue(bruto)) {
+                            const nota = cleanNum(bruto);
+                            soma += nota;
+                            qtd++;
+                            serie.push({ label: cleanText(h), data: dataColuna, nota });
+                        }
+                    });
+                    const media = qtd ? soma / qtd : 0;
+                    monitMedias[mat] = { val: media, qtd, turno, equipe };
+                    evolucaoPorMatricula[mat] = { nome, turno, equipe, serie };
+                    if (!monitDetalhes[mat]) monitDetalhes[mat] = { qtd: 0, motivosZero: [], totalZeros: 0 };
+                    monitDetalhes[mat].qtd = Math.max(monitDetalhes[mat].qtd || 0, qtd);
+                }
+
+                if (isNotas) {
+                    const idxNotaZero = 7;
+                    const idxMotivo = 5;
+                    const idxData = headerIndex(headers, 'data');
+                    const dataRegistro = idxData !== -1 ? parseExcelDate(row[idxData]) : null;
+                    if (!isDateInFilter(dataRegistro, filtroDataInicio, filtroDataFim)) return;
+
+                    if (!monitDetalhes[mat]) monitDetalhes[mat] = { qtd: 0, motivosZero: [], totalZeros: 0 };
+
+                    const notaColunaH = row[idxNotaZero];
+                    if (isZeroNota(notaColunaH)) {
+                        monitDetalhes[mat].totalZeros += 1;
+                        const motivoDescricao = cleanText(row[idxMotivo]) || 'Motivo não especificado';
+                        const motivoValido = norm(motivoDescricao).includes('nao houve falha grave') ? 'Nota zero sem falha grave informada' : motivoDescricao;
+                        monitDetalhes[mat].motivosZero.push(motivoValido);
+                        contagemMotivosGlobal[motivoValido] = (contagemMotivosGlobal[motivoValido] || 0) + 1;
+                    }
+                }
+
+                if (isMatIns) {
+                    const idxInscritos = headerIndex(headers, 'inscritos');
+                    const idxMatriculados = headerIndex(headers, 'matriculados');
+                    if (idxInscritos !== -1 && idxMatriculados !== -1) {
+                        const inscritos = cleanNum(row[idxInscritos]);
+                        const matriculados = cleanNum(row[idxMatriculados]);
+                        if (inscritos > 0 || matriculados > 0) {
+                            matInsData[mat] = { nome, inscritos, matriculados, turno, equipe };
+                        }
+                    }
+                }
+            });
+        });
+
+        Object.keys(monitDetalhes).forEach(mat => {
+            const d = monitDetalhes[mat];
+            d.totalZeros = d.totalZeros || 0;
+        });
+
+        renderDash(atendData, monitMedias, monitDetalhes, contagemMotivosGlobal, matInsData);
+    }
+
+    function updatePersonDropdown(dataSet) {
+        const select = document.getElementById('personFilter');
+        const atual = select.value;
+        select.innerHTML = '<option value="TODOS">Selecione um colaborador</option>';
+        dataSet.slice().sort((a,b) => a.nome.localeCompare(b.nome)).forEach(d => {
+            const opt = document.createElement('option');
+            opt.value = d.mat;
+            opt.textContent = `${d.nome} (${d.turno} | ${d.equipe})`;
+            select.appendChild(opt);
+        });
+        if ([...select.options].some(o => o.value === atual)) select.value = atual;
+    }
+
+    function renderDash(atend, medias, detalhes, contagemMotivosGlobal, matInsData) {
+        const body = document.getElementById('tableBody');
+        const criticalList = document.getElementById('criticalList');
+        const criticalAreaGlobal = document.getElementById('criticalAreaGlobal');
+        body.innerHTML = '';
+        criticalList.innerHTML = '';
+        let dataSet = [];
+        let temCritico = false;
+        let somaZerosGlobal = 0;
+
+        const mats = new Set([...Object.keys(atend), ...Object.keys(medias), ...Object.keys(detalhes), ...Object.keys(matInsData || {})]);
+        mats.forEach(mat => {
+            const a = atend[mat] || { nome: nomePorMatricula[mat] || mat, val: 0, turno: turnoPorMatricula[mat] || 'NÃO INFORMADO', equipe: equipePorMatricula[mat] || 'NÃO INFORMADA' };
+            const m = medias[mat] || { val: 0, qtd: 0, turno: a.turno, equipe: a.equipe };
+            const d = detalhes[mat] || { qtd: m.qtd || 0, motivosZero: [], totalZeros: m.totalZerosWide || 0 };
+            const mi = (matInsData || {})[mat] || { inscritos: 0, matriculados: 0 };
+            const obj = { mat, nome: a.nome, turno: a.turno || m.turno || 'NÃO INFORMADO', equipe: a.equipe || m.equipe || equipePorMatricula[mat] || 'NÃO INFORMADA', atend: a.val, qtdMonit: d.qtd || m.qtd || 0, nota: m.val, motivos: d.motivosZero || [], totalZeros: d.totalZeros || 0, inscritos: mi.inscritos || 0, matriculados: mi.matriculados || 0 };
+            dataSet.push(obj);
+            somaZerosGlobal += obj.totalZeros;
+
+            if (obj.totalZeros > 0 || (obj.nota < 4 && obj.qtdMonit > 0)) {
+                temCritico = true;
+                const motivoHtml = obj.motivos.length > 0
+                    ? `<span class="zero-reason">Motivo do Zero: ${obj.motivos[0]}</span>`
+                    : `<span class="zero-reason">Baixo desempenho produtivo</span>`;
+                criticalList.innerHTML += `
+                    <div class="critical-item">
+                        <div style="font-weight:bold; color:var(--soft-danger)">${obj.nome}</div>
+                        <div style="font-size:0.8rem; color:#A0AEC0">
+                            Turno: ${obj.turno} | Equipe: ${obj.equipe} | Monitorias no período: ${obj.qtdMonit} | Nota: ${obj.nota.toFixed(2)} | Zeros: ${obj.totalZeros}
+                            ${motivoHtml}
+                        </div>
+                    </div>`;
+            }
+        });
+
+        ultimoDataSet = dataSet;
+        updatePersonDropdown(dataSet);
+
+        const widgetContador = document.getElementById('zeroCounter');
+        if (somaZerosGlobal > 0) {
+            document.getElementById('totalZerosGlobal').innerText = somaZerosGlobal;
+            widgetContador.style.display = 'block';
+        } else widgetContador.style.display = 'none';
+
+        criticalAreaGlobal.style.display = temCritico ? 'block' : 'none';
+        criticalList.style.display = temCritico ? 'grid' : 'none';
+
+        dataSet.sort((a,b) => b.atend - a.atend).forEach(d => {
+            const statusBadge = getStatusBadge(d.nota, d.qtdMonit);
+            body.innerHTML += `<tr>
+                <td><b><a href="FEEDBACK.html?mat=${d.mat}" style="color: #7FB3D5; text-decoration: none; cursor: pointer; display: inline-flex; align-items: center; gap: 8px;" title="Clique para abrir o relatório de feedback deste colaborador">📋 ${d.nome}</a></b></td>
+                <td>${d.turno}</td>
+                <td>${d.equipe}</td>
+                <td>${d.atend}</td>
+                <td>${d.qtdMonit}</td>
+                <td style="color:${d.qtdMonit ? '#A0AEC0' : '#718096'}">${d.qtdMonit ? d.nota.toFixed(2) : '-'}</td>
+                <td><span class="badge ${statusBadge.classe}">${statusBadge.texto}</span></td>
+            </tr>`;
+        });
+
+        localStorage.setItem('dashboardData', JSON.stringify({
+            dataSet: dataSet,
+            evolucaoPorMatricula: evolucaoPorMatricula,
+            ultimoDataSet: dataSet,
+            matInsData: matInsData || {}
+        }));
+        
+        updateCharts(dataSet, contagemMotivosGlobal, matInsData);
+        renderIndividualEvolution();
+    }
+
+    function chartEmptyPlugin(message) {
+        return {
+            id: 'emptyMessage',
+            afterDraw(chart) {
+                if (chart.data.datasets.some(ds => ds.data.length)) return;
+                const { ctx, chartArea } = chart;
+                ctx.save();
+                ctx.fillStyle = '#718096';
+                ctx.textAlign = 'center';
+                ctx.font = '13px Segoe UI';
+                ctx.fillText(message, (chartArea.left + chartArea.right) / 2, (chartArea.top + chartArea.bottom) / 2);
+                ctx.restore();
+            }
+        };
+    }
+
+    function updateCharts(data, contagemMotivosGlobal, matInsData) {
+        const labelsGerais = data.map(d => d.nome.split(' ')[0]);
+        if(charts.atend) charts.atend.destroy();
+        charts.atend = new Chart(document.getElementById('chartAtend'), {
+            type: 'bar',
+            data: { labels: labelsGerais, datasets: [{ label: 'Volume', data: data.map(d => d.atend), backgroundColor: '#7FB3D5', borderRadius: 4 }] },
+            options: { responsive: true, maintainAspectRatio: false, layout: { padding: { top: 24 } }, plugins: { datalabels: { display: true, anchor: 'end', align: 'top', offset: 4, color: '#FFFFFF', backgroundColor: 'rgba(127, 179, 213, 0.85)', borderColor: '#7FB3D5', borderWidth: 1, borderRadius: 4, padding: { top: 3, right: 6, bottom: 3, left: 6 }, font: { weight: 'bold', size: 11 }, formatter: v => v > 0 ? v : '' }, legend: {display: false} }, scales: { y: { beginAtZero: true, grace: '15%', ticks: { color: '#718096' }, grid: { color: 'rgba(255,255,255,0.04)' } }, x: { ticks: { color: '#718096' }, grid: { display: false } } } }
+        });
+
+        if(charts.monit) charts.monit.destroy();
+        charts.monit = new Chart(document.getElementById('chartMonit'), {
+            type: 'line',
+            data: { labels: labelsGerais, datasets: [{ label: 'Nota Média', data: data.map(d => d.nota), borderColor: '#C5A059', backgroundColor: 'rgba(197, 160, 89, 0.1)', fill: true, tension: 0.4 }] },
+            options: { responsive: true, maintainAspectRatio: false, scales: { y: { min: 0, max: 10 } }, plugins: { datalabels: { color: '#C5A059', align: 'top', formatter: v => v ? v.toFixed(1) : '-' }, legend: {display: false} } }
+        });
+
+        const dadosApenasZeros = data.filter(d => d.totalZeros > 0).sort((a, b) => b.totalZeros - a.totalZeros);
+        if(charts.zeros) charts.zeros.destroy();
+        const ctxZeros = document.getElementById('chartZeros').getContext('2d');
+        const gradientDanger = ctxZeros.createLinearGradient(0, 0, 400, 0);
+        gradientDanger.addColorStop(0, 'rgba(229, 115, 115, 0.2)');
+        gradientDanger.addColorStop(1, 'rgba(229, 115, 115, 0.85)');
+        charts.zeros = new Chart(ctxZeros, {
+            type: 'bar',
+            data: { labels: dadosApenasZeros.map(d => d.nome.split(' ')[0]), datasets: [{ label: 'Qtd de Notas Zero', data: dadosApenasZeros.map(d => d.totalZeros), backgroundColor: gradientDanger, borderColor: '#E57373', borderWidth: 1, borderRadius: 4, barThickness: 16 }] },
+            options: { indexAxis: 'y', responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false }, datalabels: { anchor: 'center', align: 'center', color: '#FFFFFF', font: { weight: 'bold', size: 11 }, formatter: v => v > 0 ? `${v} ⚠️` : '' } }, scales: { x: { beginAtZero: true, grid: { color: 'rgba(255, 255, 255, 0.03)' }, ticks: { stepSize: 1, color: '#718096' } }, y: { grid: { display: false }, ticks: { color: '#E2E8F0' } } } },
+            plugins: [chartEmptyPlugin('Sem notas zero no filtro atual')]
+        });
+
+        const listaMotivosOrdenada = Object.entries(contagemMotivosGlobal).sort((a, b) => b[1] - a[1]);
+        if(charts.motivos) charts.motivos.destroy();
+        charts.motivos = new Chart(document.getElementById('chartMotivosZero').getContext('2d'), {
+            type: 'bar',
+            data: { labels: listaMotivosOrdenada.map(item => item[0]), datasets: [{ label: 'Ocorrências', data: listaMotivosOrdenada.map(item => item[1]), backgroundColor: 'rgba(197, 160, 89, 0.6)', borderColor: '#C5A059', borderWidth: 1, borderRadius: 4, barThickness: 16 }] },
+            options: { indexAxis: 'y', responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false }, datalabels: { anchor: 'center', align: 'center', color: '#FFFFFF', font: { weight: 'bold', size: 11 }, formatter: v => v > 0 ? `${v}` : '' } }, scales: { x: { beginAtZero: true, grid: { color: 'rgba(255, 255, 255, 0.03)' }, ticks: { stepSize: 1, color: '#718096' } }, y: { grid: { display: false }, ticks: { color: '#E2E8F0', callback: function(value) { const label = this.getLabelForValue(value); return label.length > 25 ? label.substring(0, 22) + '...' : label; } } } } },
+            plugins: [chartEmptyPlugin('Sem motivos de nota zero no filtro atual')]
+        });
+
+        renderMatIns(matInsData, data);
+    }
+
+    function renderMatIns(matInsData, currentDataSet) {
+        const card = document.getElementById('cardMatIns');
+        const ctx = document.getElementById('chartMatIns').getContext('2d');
+        
+        if (!matInsData || Object.keys(matInsData).length === 0) {
+            card.style.display = 'none';
+            if (charts.matIns) charts.matIns.destroy();
+            return;
+        }
+
+        const filteredMatIns = {};
+        const currentMats = new Set(currentDataSet.map(d => d.mat));
+        
+        Object.keys(matInsData).forEach(mat => {
+            if (currentMats.has(mat)) {
+                filteredMatIns[mat] = matInsData[mat];
+            }
+        });
+
+        const labels = Object.keys(filteredMatIns);
+        if (labels.length === 0) {
+            card.style.display = 'none';
+            if (charts.matIns) charts.matIns.destroy();
+            return;
+        }
+        card.style.display = 'block';
+
+        if (charts.matIns) charts.matIns.destroy();
+
+        const nomes = labels.map(mat => filteredMatIns[mat].nome.split(' ')[0]);
+        const inscritos = labels.map(mat => filteredMatIns[mat].inscritos);
+        const matriculados = labels.map(mat => filteredMatIns[mat].matriculados);
+
+        charts.matIns = new Chart(ctx, {
+            type: 'bar',
+            data: {
+                labels: nomes,
+                datasets: [
+                    {
+                        label: 'Inscritos',
+                        data: inscritos,
+                        backgroundColor: 'rgba(127, 179, 213, 0.6)',
+                        borderColor: '#7FB3D5',
+                        borderWidth: 1,
+                        borderRadius: 4
+                    },
+                    {
+                        label: 'Matriculados',
+                        data: matriculados,
+                        backgroundColor: 'rgba(76, 175, 80, 0.6)',
+                        borderColor: '#4CAF50',
+                        borderWidth: 1,
+                        borderRadius: 4
+                    }
+                ]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                layout: { padding: { top: 24 } },
+                plugins: {
+                    legend: { 
+                        position: 'top',
+                        labels: { color: '#A0AEC0', boxWidth: 12, font: { size: 10 } }
+                    },
+                    datalabels: {
+                        color: '#FFF',
+                        anchor: 'end',
+                        align: 'top',
+                        offset: 4,
+                        font: { size: 9, weight: 'bold' },
+                        formatter: (v) => v > 0 ? v : ''
+                    }
+                },
+                scales: {
+                    x: { ticks: { color: '#A0AEC0', font: { size: 9 } }, grid: { display: false } },
+                    y: { beginAtZero: true, grace: '15%', ticks: { color: '#718096', font: { size: 9 } }, grid: { color: 'rgba(255,255,255,0.05)' } }
+                }
+            }
+        });
+    }
+
+    function abrirFeedback() {
+        const mat = document.getElementById('personFilter').value;
+        if (mat !== 'TODOS') {
+            window.open(`FEEDBACK.html?mat=${mat}`, '_blank');
+        }
+    }
+
+    function renderIndividualEvolution() {
+        const mat = document.getElementById('personFilter').value;
+        const evolutionCard = document.getElementById('evolutionCard');
+        const criticalAreaFiltered = document.getElementById('criticalAreaFiltered');
+        const criticalListFiltered = document.getElementById('criticalListFiltered');
+        const tableFiltered = document.getElementById('tableFiltered');
+        const tableBodyFiltered = document.getElementById('tableBodyFiltered');
+        const info = document.getElementById('individualInfo');
+        const feedbackBtn = document.getElementById('feedbackBtn');
+        let labels = [];
+        let notas = [];
+        let nome = '';
+        let turno = '';
+        let equipe = '';
+
+        if (mat === 'TODOS' || !evolucaoPorMatricula[mat]) {
+            evolutionCard.style.display = 'none';
+            criticalAreaFiltered.style.display = 'none';
+            tableFiltered.style.display = 'none';
+            feedbackBtn.style.display = 'none';
+            info.textContent = 'Selecione um colaborador no filtro acima';
+            return;
+        }
+
+        evolutionCard.style.display = 'block';
+        feedbackBtn.style.display = 'inline-block';
+        const obj = evolucaoPorMatricula[mat];
+        nome = obj.nome;
+        turno = obj.turno;
+        equipe = obj.equipe || 'NÃO INFORMADA';
+        obj.serie.forEach(p => { labels.push(p.label); notas.push(p.nota); });
+        const media = notas.length ? notas.reduce((a,b)=>a+b,0) / notas.length : 0;
+        info.textContent = notas.length ? `${nome} | ${turno} | ${equipe} | Média no filtro: ${media.toFixed(2)} | ${notas.length} monitoria(s)` : `${nome} | ${turno} | ${equipe} | Sem monitorias no período selecionado`;
+
+        if (charts.individual) charts.individual.destroy();
+        charts.individual = new Chart(document.getElementById('chartIndividual'), {
+            type: 'line',
+            data: { labels, datasets: [{ label: `Evolução - ${nome}`, data: notas, borderColor: '#7FB3D5', backgroundColor: 'rgba(127,179,213,0.12)', fill: true, tension: 0.25, pointRadius: 5, pointHoverRadius: 7 }] },
+            options: { responsive: true, maintainAspectRatio: false, scales: { y: { min: 0, max: 10, ticks: { color: '#718096', stepSize: 1 }, grid: { color: 'rgba(255,255,255,0.04)' } }, x: { ticks: { color: '#718096' }, grid: { display: false } } }, plugins: { legend: { display: false }, datalabels: { color: '#E2E8F0', align: 'top', formatter: v => v.toFixed(1) } } },
+            plugins: [chartEmptyPlugin('Selecione um colaborador para visualizar a evolução')]
+        });
+
+        criticalListFiltered.innerHTML = '';
+        const colaborador = ultimoDataSet.find(d => d.mat === mat);
+        if (colaborador && (colaborador.totalZeros > 0 || (colaborador.nota < 4 && colaborador.qtdMonit > 0))) {
+            const motivoHtml = colaborador.motivos.length > 0
+                ? `<span class="zero-reason">Motivo do Zero: ${colaborador.motivos[0]}</span>`
+                : `<span class="zero-reason">Baixo desempenho produtivo</span>`;
+            criticalListFiltered.innerHTML = `
+                <div class="critical-item">
+                    <div style="font-weight:bold; color:var(--soft-danger)">${colaborador.nome}</div>
+                    <div style="font-size:0.8rem; color:#A0AEC0">
+                        Turno: ${colaborador.turno} | Equipe: ${colaborador.equipe} | Monitorias no período: ${colaborador.qtdMonit} | Nota: ${colaborador.nota.toFixed(2)} | Zeros: ${colaborador.totalZeros}
+                        ${motivoHtml}
+                    </div>
+                </div>`;
+            criticalAreaFiltered.style.display = 'block';
+        } else {
+            criticalAreaFiltered.style.display = 'none';
+        }
+
+        tableBodyFiltered.innerHTML = '';
+        if (colaborador) {
+            const statusBadge = getStatusBadge(colaborador.nota, colaborador.qtdMonit);
+            tableBodyFiltered.innerHTML = `<tr>
+                <td><b>${colaborador.nome}</b></td>
+                <td>${colaborador.turno}</td>
+                <td>${colaborador.equipe}</td>
+                <td>${colaborador.atend}</td>
+                <td>${colaborador.qtdMonit}</td>
+                <td style="color:${colaborador.qtdMonit ? '#A0AEC0' : '#718096'}">${colaborador.qtdMonit ? colaborador.nota.toFixed(2) : '-'}</td>
+                <td><span class="badge ${statusBadge.classe}">${statusBadge.texto}</span></td>
+            </tr>`;
+            tableFiltered.style.display = 'block';
+        } else {
+            tableFiltered.style.display = 'none';
+        }
+    }
+
+function reloadPage() {
+    location.reload();
+}
+</script>
+
+</body>
+</html>
